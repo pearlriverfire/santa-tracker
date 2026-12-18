@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#102b25"><meta name="color-scheme" content="dark"><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <title>Santa GPS Transmitter</title>
+  <style>
+    :root{color-scheme:dark;--bg:#081b18;--panel:#102b25;--gold:#f5c65b;--muted:#b8cbc4}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at top,#174b37,#081b18 60%);color:#fff;font-family:system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:18px}
+    .card{width:min(100%,480px);background:#102b25;border:1px solid #426453;border-radius:18px;padding:24px;box-shadow:0 18px 60px #0008}
+    h1{margin:0 0 5px;text-align:center;font-size:1.8rem}.hint{text-align:center;color:var(--muted);margin:0 0 22px}
+    label{display:block;font-size:.9rem;margin:12px 0 6px;color:#d8e5df}input{width:100%;padding:13px;border:1px solid #527364;border-radius:9px;background:#071b16;color:#fff;font-size:1rem}
+    button{width:100%;padding:14px;border:0;border-radius:10px;font-weight:800;font-size:1rem;cursor:pointer;margin-top:12px;background:var(--gold);color:#241b08}
+    button.secondary{background:#31584a;color:#fff}button.stop{background:#a52e35;color:#fff}button:disabled{opacity:.5;cursor:not-allowed}
+    #message{background:#071b16;border-radius:9px;padding:12px;color:var(--muted);margin:16px 0;min-height:48px;font-size:.92rem}
+    .hidden{display:none!important}.small{font-size:.82rem;color:var(--muted);line-height:1.5}.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stat{background:#071b16;padding:12px;border-radius:9px;min-width:0}.stat b{display:block;color:var(--gold);font-size:1rem;overflow-wrap:anywhere}.stat .small{display:block}
+    .brand{text-align:center;color:#f8dda0;font-size:.75rem;font-weight:900;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
+    .screen-status{text-align:center;margin:10px 0;color:var(--muted);font-size:.82rem}
+
+    body{display:block;padding:clamp(8px,2vw,22px);min-width:320px}
+    .card{width:min(100%,820px);margin:0 auto;padding:clamp(14px,2.4vw,26px)}
+    h1{font-size:clamp(1.45rem,4vw,2rem)}
+    .hint{margin-bottom:16px}
+    
+    .santa-head-marker{background:transparent;border:0;overflow:visible}
+    .santa-radar-marker{position:relative;width:90px;height:90px;overflow:visible;display:grid;place-items:center;pointer-events:none}
+    .santa-radar-marker .radar-ring{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid rgba(255,35,35,.95);border-radius:50%;opacity:0;transform:scale(.8);animation:santa-radar-ping 2.4s ease-out infinite;box-shadow:0 0 8px rgba(255,0,0,.65),inset 0 0 5px rgba(255,0,0,.3)}
+    .santa-radar-marker .radar-ring:nth-child(2){animation-delay:.8s}
+    .santa-radar-marker .radar-ring:nth-child(3){animation-delay:1.6s}
+    .santa-radar-marker .radar-core{position:relative;z-index:2;width:36px;height:36px;display:block;object-fit:contain;transform:translateY(-2px);border:0;border-radius:50%;background:transparent;box-shadow:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
+    @-webkit-keyframes santa-radar-ping{0%{-webkit-transform:scale(.8);opacity:.95}75%{opacity:.25}100%{-webkit-transform:scale(3.5);opacity:0}}
+    @keyframes santa-radar-ping{0%{transform:scale(.8);opacity:.95}75%{opacity:.25}100%{transform:scale(3.5);opacity:0}}
+    .santa-radar-marker .radar-ring{-webkit-animation:santa-radar-ping 2.8s ease-out infinite!important;animation:santa-radar-ping 2.8s ease-out infinite!important;-webkit-animation-play-state:running!important;animation-play-state:running!important;will-change:transform,opacity;transform-origin:center center}.santa-radar-marker .radar-ring:nth-child(2){-webkit-animation-delay:.7s!important;animation-delay:.7s!important}.santa-radar-marker .radar-ring:nth-child(3){-webkit-animation-delay:1.4s!important;animation-delay:1.4s!important}.santa-radar-marker .radar-ring:nth-child(4){-webkit-animation-delay:2.1s!important;animation-delay:2.1s!important}.santa-radar-marker .radar-ring:nth-child(2),.santa-radar-marker .radar-ring:nth-child(4){border-color:rgba(55,220,115,.95)!important;box-shadow:0 0 8px rgba(35,220,105,.72),inset 0 0 5px rgba(35,220,105,.38)!important}
+    
+.tracking-controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0}
+    .tracking-icon-btn{position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;width:100%;height:72px;margin:0;padding:0;display:grid;place-items:center;background:rgba(34,180,91,.08);border:2px solid rgba(54,210,113,.48);border-radius:12px;color:#36d273;transition:background .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease}
+    .tracking-icon-btn.stop{background:rgba(220,54,64,.08);border-color:rgba(239,72,80,.48);color:#ff555d}
+    .tracking-icon-btn.active-start{background:linear-gradient(135deg,rgba(20,125,64,.62),rgba(27,190,91,.42));border:4px solid #42ff91;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18),0 0 0 3px rgba(53,223,121,.28),0 0 30px rgba(53,255,130,.55);color:#75ffad;transform:scale(1.012)}
+    .tracking-icon-btn.active-stop{background:linear-gradient(135deg,rgba(150,24,34,.62),rgba(220,42,52,.4));border:4px solid #ff4652;box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 0 0 3px rgba(255,75,84,.25),0 0 30px rgba(255,55,65,.5);color:#ff6871;transform:scale(1.012)}
+    .tracking-icon-btn:disabled{opacity:1;cursor:default}
+    .tracking-icon-btn.stop{position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+    .tracking-icon-btn.stop svg{position:relative;z-index:2}
+    .tracking-icon-btn.stop.holding::after{content:'';position:absolute;inset:0;background:rgba(255,65,75,.28);transform:scaleX(0);transform-origin:left center;animation:stop-hold-fill 3s linear forwards;pointer-events:none;z-index:1}
+    .tracking-icon-btn.start.holding::after{content:'';position:absolute;inset:0;background:rgba(65,255,145,.3);transform:scaleX(0);transform-origin:left center;animation:stop-hold-fill 3s linear forwards;pointer-events:none;z-index:1}
+    @keyframes stop-hold-fill{to{transform:scaleX(1)}}
+    .tracking-icon-btn svg{width:34px;height:34px;display:block}
+    .tracking-icon-btn:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+    .mini-map-wrap{position:relative;margin:0 0 14px}
+    #miniMap{width:100%;height:clamp(210px,34vw,300px);min-height:190px;border:1px solid #426453;border-radius:12px;overflow:hidden;background:#e9e6df}
+    .mini-map-street{position:absolute;z-index:800;top:7px;right:7px;width:min(195px,54%);padding:6px 8px;display:flex;flex-direction:column;gap:2px;background:rgba(10,35,29,.95);backdrop-filter:blur(5px);border:1px solid #a8843d;border-radius:9px;box-shadow:0 3px 12px #0008;pointer-events:none}
+    .mini-map-street span{color:var(--gold);font-size:.62rem;font-weight:900;letter-spacing:.07em}
+    .mini-map-street strong{font-size:.88rem;line-height:1.2;overflow-wrap:anywhere}
+    .transmitter-footer-links a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+    .transmitter-footer-links{display:flex;flex-wrap:wrap;justify-content:center;gap:9px;margin:10px 0 2px}
+    .transmitter-footer-links a{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border:1px solid #527766;border-radius:8px;background:#183b31;color:#ffe08a;font-size:.78rem;font-weight:800;text-decoration:none}
+    .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .stat{padding:10px}
+    #logoutBtn{margin-top:16px}
+    #logoutBtn.logout-hold{position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+    #logoutBtn.logout-hold::after{content:'';position:absolute;inset:0;background:rgba(255,198,75,.38);transform:scaleX(0);transform-origin:left center;pointer-events:none;z-index:1}
+    #logoutBtn.logout-hold.holding::after{animation:logout-hold-fill 5s linear forwards}
+    #logoutBtn.logout-hold.holding{border:3px solid #ffd36b;box-shadow:0 0 0 2px rgba(255,211,107,.22),0 0 18px rgba(255,190,65,.3)}
+    #logoutBtn.logout-hold>*{position:relative;z-index:2}
+    @keyframes logout-hold-fill{to{transform:scaleX(1)}}
+    #message{margin:12px 0;overflow-wrap:anywhere}
+    .screen-status{margin:8px 0}
+    @media(min-width:700px){
+      .stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+      #miniMap{height:320px}
+    }
+    @media(max-width:420px){
+      body{padding:7px}
+      .card{padding:12px;border-radius:13px}
+      .brand{font-size:.66rem}
+      .tracking-controls{gap:8px;margin:10px 0}
+      .tracking-icon-btn{height:62px}
+      .tracking-icon-btn svg{width:29px;height:29px}
+      #miniMap{height:230px}
+      .mini-map-street{top:6px;right:6px;padding:5px 7px;width:min(180px,62%)}
+      .mini-map-street span{font-size:.58rem}
+      .mini-map-street strong{font-size:.8rem}
+      .stats{gap:7px}
+      .stat{padding:8px}
+      .stat b{font-size:.9rem}
+    }
+    @media(max-height:520px) and (orientation:landscape){
+      body{padding:8px}
+      .card{max-width:900px}
+      #miniMap{height:190px;min-height:160px}
+      .tracking-icon-btn{height:54px}
+    }
+    @media(prefers-reduced-motion:reduce){
+      *,*::before,*::after{transition:none!important}
+    }
+
+
+    /* Compact transmitter dashboard: phone-first and comfortable in tablet split view */
+    body{padding:8px;min-height:100svh;min-height:100dvh;display:flex;align-items:flex-start;justify-content:center}
+    .card{width:min(100%,540px);max-width:540px;margin:0 auto;padding:14px;border-radius:14px}
+    .brand{margin-bottom:5px;font-size:.66rem}
+    h1{font-size:clamp(1.22rem,3.6vw,1.55rem);line-height:1.2;margin-bottom:3px}
+    .hint{font-size:.86rem;margin:0 0 10px}
+    .tracking-controls{gap:9px;margin:9px 0}
+    .tracking-icon-btn{height:56px;border-radius:10px}
+    .tracking-icon-btn svg{width:29px;height:29px}
+    #miniMap{height:clamp(165px,25vh,215px);min-height:160px;border-radius:10px}
+    .mini-map-wrap{margin-bottom:9px}
+    .mini-map-street{top:6px;right:6px;width:min(180px,62%);padding:5px 7px}
+    .mini-map-street span{font-size:.58rem}
+    .mini-map-street strong{font-size:.8rem}
+    .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .stat{padding:7px 8px;border-radius:7px}
+    .stat .small{font-size:.7rem;line-height:1.25}
+    .stat b{font-size:.86rem;line-height:1.25}
+    #logoutBtn{margin-top:9px;padding:9px 12px;font-size:.88rem}
+    .screen-status{font-size:.72rem;margin:6px 0}
+    #message{padding:8px 10px;margin:8px 0;min-height:0;font-size:.8rem}
+    #trackerPanel>.small{font-size:.7rem;line-height:1.35;margin:7px 0 0}
+    #loginPanel label{margin:8px 0 4px}
+    #loginPanel input{padding:10px}
+    #loginPanel button{padding:10px;margin-top:8px}
+    @media(min-width:700px){
+      body{padding:10px}
+      .card{width:min(100%,540px);padding:15px}
+      #miniMap{height:190px;min-height:170px}
+      .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+    }
+    @media(max-width:420px){
+      body{padding:5px}
+      .card{padding:10px;border-radius:11px}
+      .tracking-controls{gap:7px;margin:7px 0}
+      .tracking-icon-btn{height:50px}
+      #miniMap{height:175px;min-height:155px}
+      .stats{gap:5px}
+      .stat{padding:6px 7px}
+      .stat .small{font-size:.66rem}
+      .stat b{font-size:.8rem}
+      #message{font-size:.76rem}
+    }
+    @media(max-height:700px) and (orientation:landscape){
+      body{padding:5px}
+      .card{max-width:500px;padding:9px}
+      .brand{display:none}
+      h1{font-size:1.18rem}
+      .hint{margin-bottom:6px}
+      .tracking-controls{margin:6px 0}
+      .tracking-icon-btn{height:44px}
+      #miniMap{height:140px;min-height:125px}
+      .mini-map-wrap{margin-bottom:6px}
+      .stat{padding:5px 7px}
+      #logoutBtn{margin-top:6px;padding:7px}
+      #message{margin:5px 0;padding:6px 8px}
+      #trackerPanel>.small{font-size:.65rem;line-height:1.25}
+    }
+    @media(prefers-reduced-motion:reduce){.tracking-icon-btn{transform:none!important}}
+
+  body{text-transform:capitalize}input,textarea{text-transform:none}input::placeholder,textarea::placeholder{text-transform:capitalize}
+
+  /* Full-screen mobile-app presentation on every device and browser mode. */
+  html,body{width:100%;min-width:0;min-height:100%;margin:0;padding:0}
+  body{
+    display:block;
+    min-height:100vh;
+    min-height:100svh;
+    min-height:100dvh;
+    height:auto;
+    padding:0;
+    overflow-x:hidden;
+    -webkit-text-size-adjust:100%;
+  }
+  .card{
+    display:flex;
+    flex-direction:column;
+    width:100%;
+    max-width:none;
+    min-height:100vh;
+    min-height:100svh;
+    min-height:100dvh;
+    margin:0;
+    padding:clamp(12px,2.5vw,22px);
+    border-radius:0;
+    border-left:0;
+    border-right:0;
+    box-shadow:none;
+  }
+  #trackerPanel{flex:1 0 auto}
+  #miniMap{width:100%;height:clamp(180px,28vh,320px);min-height:160px}
+  @supports(height:100dvh){
+    body,.card{min-height:100dvh}
+  }
+</style>
+</head>
+<body>
+<section class="card">
+  <div class="brand">ST. TAMMANY FIRE PROTECTION DISTRICT NO. 11</div>
+  <h1>🎅 Santa GPS Transmitter</h1>
+  <p class="hint">Private location control panel</p>
+  <div id="loginPanel">
+    <label for="password">Access password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter password">
+    <button id="loginBtn">Sign in</button>
+  </div>
+  <div id="trackerPanel" class="hidden">
+    <div class="tracking-controls" role="group" aria-label="Santa tracking controls">
+      <button id="startBtn" class="tracking-icon-btn start" type="button aria-label="Press and hold for 3 seconds to start tracking" title="Press and hold for 3 seconds to start tracking">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M10 25.5 19.5 35 38 13" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="stopBtn" class="tracking-icon-btn stop" type="button" aria-label="Press and hold for 3 seconds to stop tracking" title="Press and hold for 3 seconds to stop tracking">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="m13 13 22 22M35 13 13 35" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="mini-map-wrap">
+      <div id="miniMap" role="application" aria-label="Map showing Santa's current GPS location"></div>
+      <div id="miniMapStreetCard" class="mini-map-street" aria-live="polite" style="display:none"><span>CURRENT STREET</span><strong id="miniMapStreet">Waiting for live GPS location…</strong></div>
+      
+    </div>
+    <div class="stats">
+      <div class="stat"><span class="small">GPS status</span><b id="gpsState">Not started</b></div>
+      <div class="stat"><span class="small">Accuracy</span><b id="accuracy">—</b></div>
+      <div class="stat"><span class="small">Last GPS fix</span><b id="gpsFixTime">—</b></div>
+      <div class="stat"><span class="small">Last Firebase update</span><b id="firebaseTime">—</b></div>
+      <div class="stat"><span class="small">Firebase connection</span><b id="connectionState">Checking…</b></div>
+      <div class="stat"><span class="small">Transmitter health</span><b id="healthState">Waiting</b></div>
+      <div class="stat"><span class="small">Last interruption</span><b id="interruptionTime">—</b></div>
+      <div class="stat"><span class="small">Last recovery</span><b id="recoveryTime">—</b></div>
+    </div>
+    <button id="logoutBtn" class="secondary logout-hold" type="button" aria-label="Press and hold for 5 seconds to sign out" title="Press and hold for 5 seconds to sign out">Sign Out</button>
+    <div id="screenState" class="screen-status">Screen keep-awake: not active</div>
+  </div>
+  <div id="message" role="status">Sign in with the Firebase account authorized for Santa tracking.</div>
+  <nav class="transmitter-footer-links" aria-label="Santa Tracker links">
+    <a href="https://www.pearlriverfire.org/santa" target="_blank" rel="noopener noreferrer">🎅 Public Santa Tracker ↗</a>
+    <a href="admin.html" target="_blank" rel="noopener noreferrer">⚙ Santa Admin Control ↗</a>
+  </nav>
+</section>
+<script src="https://unpkg.com/nosleep.js@0.12.0/dist/NoSleep.min.js"></script><script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script><script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<script src="https://pearlriverfire.github.io/santa-tracker/config.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let auth, db, watchId = null, lastHistoryAt = 0, lastHistoryPosition = null, miniMap = null, miniSantaMarker = null, miniMapCentered = false, miniStreetTimer = null, miniStreetBusy = false, miniStreetLastAt = 0, miniStreetLastPosition = null, miniStreetLookupLat = null, miniStreetLookupLng = null, remoteTrackingEnabled = false;
+  let wakeLock = null, noSleep = null, noSleepEnabled = false, trackingRequested = false;
+  let lastGpsFixAt = 0, lastFirebaseSuccessAt = 0, firebaseConnected = false, healthTimer = null, connectionRef = null, connectionHandler = null;
+  let gpsRetryTimer = null, gpsRetryDelay = 5000, gpsWatchGeneration = 0, gpsStartedAt = 0;
+  let interruptionPending = false;
+  const DIAGNOSTICS_KEY='santaTransmitterDiagnostics';
+  function loadDiagnostics(){
+    try{
+      const saved=JSON.parse(localStorage.getItem(DIAGNOSTICS_KEY)||'{}');
+      if(saved.interruptionAt)$('interruptionTime').textContent=clockTime(saved.interruptionAt);
+      if(saved.recoveryAt)$('recoveryTime').textContent=clockTime(saved.recoveryAt);
+    }catch(e){}
+  }
+  function saveDiagnostic(kind,timestamp){
+    try{const saved=JSON.parse(localStorage.getItem(DIAGNOSTICS_KEY)||'{}');saved[kind]=timestamp;localStorage.setItem(DIAGNOSTICS_KEY,JSON.stringify(saved));}catch(e){}
+  }
+  function recordInterruption(reason,timestamp){
+    if(interruptionPending)return;
+    interruptionPending=true;
+    const at=timestamp||Date.now();
+    $('interruptionTime').textContent=clockTime(at);saveDiagnostic('interruptionAt',at);
+    $('healthState').textContent='Interruption detected';
+    message(reason+' Recovery will be recorded after the next successful GPS upload.');
+  }
+  function recordRecovery(timestamp){
+    if(!interruptionPending)return;
+    interruptionPending=false;
+    $('recoveryTime').textContent=clockTime(timestamp);saveDiagnostic('recoveryAt',timestamp);
+    message('Transmitter recovered. GPS location is sending to Firebase again.');
+  }
+  function initMiniMap(){
+    if(miniMap||!window.L||typeof L.maplibreGL!=='function')return;
+    miniMap=L.map('miniMap',{scrollWheelZoom:true,zoomControl:true,attributionControl:true}).setView([30.376,-89.748],10);
+    L.maplibreGL({style:'https://tiles.openfreemap.org/styles/liberty',maxZoom:22,attribution:'© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors'}).addTo(miniMap);
+    setTimeout(()=>miniMap.invalidateSize(),150);
+  }
+  function updateMiniMap(current){
+    if(!miniMap)return;
+    const lat=Number(current&&current.lat),lng=Number(current&&current.lng);
+    const valid=!!current&&Number.isFinite(lat)&&Number.isFinite(lng)&&lat>=-90&&lat<=90&&lng>=-180&&lng<=180;
+    const updatedAt=Number(current&&(current.updatedAt??current.timestamp)),age=Date.now()-updatedAt;
+    const live=remoteTrackingEnabled&&valid&&current.status!=='stopped'&&Number.isFinite(updatedAt)&&age>=-30000&&age<120000;
+    const streetCard=$('miniMapStreetCard');if(streetCard)streetCard.style.display=live?'flex':'none';
+    if(!live){if(miniSantaMarker){miniMap.removeLayer(miniSantaMarker);miniSantaMarker=null;}miniMapCentered=false;$('miniMapStreet').textContent='Waiting for live GPS location…';return;}
+    const santaFaceSrc='data:image/webp;base64,UklGRnIMAABXRUJQVlA4WAoAAAAQAAAARwAARwAAQUxQSK0EAAABDAVt2zA1f9i7ECJiArLGQvGUyZQ1LWybDEnWHxG1OrZt27Zt27Zt27Zt27ZtG4mIiouaPier+nn2OiImgG5tW66t6KGxyEJlhEcKGpsIsDB1JDIE7eFqafWtqrVeGeecut0dQURMAIa/iZiZqc9IGL1ZqG9IANBoU88211zTjTcIgFB/CDDJJhe88NXvf//7z58/vHPTlmMAFfUBY6yTv/WmWV27u3+430SAdE6w6sdeh5hSVlXNKQb3L/caFdKx6nDnOLehgipK3+b8uCqYulTh6uwNlVQBHNv0gwDqjmCpvwxVQLDQnvyKoURdEUzx3exWJUaNfhmEusGY8FlvJDWQmUY/GlUnGJO+7RFgF4lp8B0hHSAZ/KD/q3tYy/rrtOD2BBt70P9BWWj0R4YwtUU81kd1NgNVQAEVTAG2eRfSlmAnj2aGKq4CicoYv6ckbodpws8tq5kECtIF2rwA0k6F0z3aAPwnw9+nJW5DsFZMamYKiusJKkDzUyAtMFb5zrJqw32CLNbfTwgqxpjmU0+qZmYJBMiUqIDJ10ZVbthdHrQHkgGsEQh+aDnB8poBUSXdY1DQ4KdBSjFd4ZHdsiaAMfipxRjTfG95SRTAAlYIfjCqYrP9pj0U06QEBCVE37yFOf/O/0EKcwjpESXXK5AUm7+HAihpAsbQf4nUP46FqhBh7E99IABLUmtst34cx/CvN5wIVAZEV3sM0SWFDPr8dOHZbKj657uCqAhjtl91/EsutPnkcH02VZP5juAiYBzovYCMbPn3tTezY6ox/zgJqAjJ4MvnpoCRaEKuIpP8X98ZVRFUmGsMxDxLFwBGEeqTIGWAg479/5CaavDDyxDGvtIHIKDkmQYzc026bhnGAqYVqoGiDIMk2e8TgUoQJv/GOvsTUCHp89hG1hj8VGYUZdzgW2GlKFiYWrjyV6/V3M8ZRlSEaPCN3hY0AxfRNPsKsz3x1V8/P7MVQCjKfIZnFtUA1gBmuf52Gppw+ikGgwhFGQtqVCvjDgDNLPrZaAoKM+b5KzVElUrILFJ9FQkzoTRhhDfrvKASFMjK4IdC0KbgOA8AVlF1h8Z6LWqHeax36w6yhosgqtlfr9AKAyt/nrurCyTUf+6fPkg5xuBT3BP7XFNgMJ9fhJQiGu0ej0kXUBcQjACyzc+LQgpxdav/q6oqKqCsxKCCbvObScBFBNv4P9qUXFJZiIXN7xyxDOMWCwXUFU1AlezzgEsINvU4kK6QC1gZm99bMYoy3+uhhwooqSpGSh39n9lRClN/U6cyQKEmqsEPgqCwYPmYk5WJiWINqqYa/MpBQqVQYWPPudCgibKWg98whAjlBduZtz0CgZWkftkgMNoUrPfL3AZJSRRIJAcP+4AI7VaY4fV0GypQuMxm/t7iYELbgvP3/k62oZgXoH1z/nXi2KgI7fPhcOXhP3P2PhKArLc2558HMwCCbgow6+nfuHuKKeWm5pyiufuHp0wHCKGrLMAkO97+tTfNzLz5z9uXrDk2IIwucwVgguUPuePVL377468/vn/vkXO3mWcogIrRdRYGABp9yhlmmW7cwWiKEPqSRAg9SSpGfxMxMxGGxwEAVlA4IJ4HAADQJACdASpIAEgAPj0aiUMiIaEXDRVsIAPEtQBmgisG3+A+QDqZuoPDfKGmA7Gf1H2q/Qf0IeYB+nHSs8wH7Afsz72Xol9AD+if0brCvQA/Y70z/Ys/cb9rvaL/9mcAfwDtV/tP4n+bfhd9ce3/IwZefo/MDvp+F2gv/Of8jvStjPQC7kf7Tje+wetJeJedz1WP67/teXr6W/7/+I+AT+Rf0n/cf3ztR/s77Jn6nNR/nmUg/YPRRtT7AxNf86cybfcsj57TB4hj1zo0j2HST/PWSgan79ZqmEagV5Kldy0S5rGAUgx/Fzonqw495FAqRb+hurEvq0AHpn/4LOlSCCbP04NawJqEHDpqfTioyEhZx/J1+kAehKGRt1efZ6z3iaEptV6CrYAvn/DR69Vpc4AA/v9gHXdemIiuggCs7fbR8AtZ+e3PTf4iXdU9z/EiRk/P38x5Enxz2LUNPLLt5cJPv9/T4BFJgMfk24mnMlpOmPkUXoWJf0hKfj3/+av4gPmbxCBUfa3HWrygycvHh/JX+et2NgGNH363pOiOrbSv2kuKFVXqzHu35nDl6+vgIWX0rAJ/G9TFh7MmpkDvEPyfRP/TJeV7NDH0foobSp9jZxh72EOy42GLkGz4la3PFTgB9AvcoFXH+e14+3/aCeD4xCnc7S6GioF9bdnGvzps/Y1b/ddW+gwb2WwB96KfJceLe2Q142de5kFNaASTNEYf4pMUE1SMZVkdXkBcCgw1lbyXsfvDG45avIJwBzn/yev8fZzu5m+JlpAo+iVooNjoX/nrvLPi//G/H3vMJjgMNzcJxSP+DD/6TusataOoOvbU38mzTL6JqoDr1pTz+4ne8vRQ0TzpbFvVQSXbAc6KAwrOB+W7ahoX+xqyLvAjUXwDBJTfW7bNr5qMiFJB61lk0ffsK4WAW5vNBNC9cyM3FQ1x36QfD8kU+8cfavuQYSf/gLcfiMj9247nkdRkk2vJ10ZoHn8godPdQRmwmZAX4A9hq6Tv/XKN0iqosly6s/lVVix+7Q7owK5sxNdWG5MFk2qGGoOT9bcumA2zUoMaXQgKO6lPig3VVx4X42M4CwG1zpT5QSOPP3IR+1VIj4yyKSaMObeoEwDpAqj1cTrh2SCCK2j9WI25PMINa7lmmVQ0EkiNx6MqsMakBN8tPb0WZLAJ1k6sEpGZ8J0qwO/n0dR4ItcbRNHMt7oQq/1grXUwSPUdAyA4UQA9SqvWUfWdW0Lu/punb4x8qCExhTTaS69MHZgFY70QnnAs79D5T5MM/vODiA/Pma4PIIk8d17WeCvKrFgFVCR+rJJZliV37I7Oh/uUsm0RE18GTJPF5cK2uucjmvnRqu7Iqr+QRbuqrdIoaqIzZ8ZuLcNonu1z9l+I2+LXgh3XhnqTOVVF6bK6Q9JHfZZCSyjSA401O4RLfbjDof9J+2fcv+fDjvQdrrPjzggi+5wxAPcRvlUfhHQrck364flyaT0cukgk82wNRBTnygbx+ZCPok9rk6/T+WZjBefqVCx3tfO0cVXNkJlDclQ03Vfrcb/SZmF9RAEWJU2VOm3OyIZYNBJz33OB2qLWnDqFmM0nsE9WSOxFFwulOsBw0HPU+6B3rVzApHxMnDGAHXhYXB7Llxug8p4649yW+jzOdK4SN/R76EQDhM7g7A07X39Nf59mB6prLGTfxJt4F1NqmiM+LXWR1fXDW+JouFmN8GxnLQ3rl95GIdzWLJ+FgMz4vHuvtsO0+MH8zfJfqG/sn9N0OQ1L4fatwFtG6Kl//ZsmNWwOHzMB9/igH9QwdD2kPn5v/Ti+Yu/zU93bnRlwrxwkO894GRPtQ6/Obdpcjl4qdPRhC2/BNj/Ctr1gRGPmVF/A/yLMnzwakD9CoECJEwoIL9y2wJoUDI7XVPj6ptTu+vkSmm2BBENfefZUbX0GkWCGluI1n/aDSrX2GCsavVNz92jyWi88zRJuuA+6mN2m24/8j94f0i8+IdLBsfXpPfUW6ah+sTOo6kueSbMcKDw0t3GvgdZdBcuFQBtMR0lx/9upePBe99nJ5qRTYwb9/BW+Ahs477Z3rFtVyobGucjAcCMqLKAVOra6FwGyIur3J3vDP0EerO8zr1cNfRWkiIBWeKWTosIQuBH7ZBc28ILCdhVeaqfbLPMfADWHELeNOLqZEMxuHYTYchwY/Xl615iUbSZWh9iskFl/i7GZJJjMdJ85A4rtEbszhYP4Et6q+8M/ciEtwfQPpRQ9ssPzbNhmmQYVgrvvk1VnJ4RRe+zwe9ahrvFDyu1NN/3p79NFwJM69CuSlCryVhc2OxmWRfa/6uaq85+VqKZmx3OisFs1NIN3mlRWdG1HfPTi1kUFnind8G9Y10XvKh/QHBl+E2rGIFBwGCWDD3rXbcvAWn3gf3M0Tw8Xy4KXEEIMXap2IPoz4WJKXCZ+E/iPHQ/cno8pY7K3GuJ7IIJkK9uSUyLIt0zwJ9fyImn3J8aDp7MiTU3mZBsoI+kgHHH7TXecW+ByaIAbao7w3GnhXvW/98/iYMfED1SZVDC4zQYS8aOaFmufkZo68JY1kmrxH9SD/VdLPIU/nOgAH3LxItUd/RUz+l6AAAA=';
+  if(!miniSantaMarker){const icon=L.divIcon({className:'santa-head-marker',html:'<div class="santa-radar-marker" aria-label="Santa live GPS location"><span class="radar-ring"></span><span class="radar-ring"></span><span class="radar-ring"></span><span class="radar-ring"></span><img class="radar-core" alt="Santa" src="'+santaFaceSrc+'"></div>',iconSize:[90,90],iconAnchor:[45,45]});miniSantaMarker=L.marker([lat,lng],{icon,keyboard:false,interactive:false,zIndexOffset:10000}).addTo(miniMap);}
+    else miniSantaMarker.setLatLng([lat,lng]);
+    if(!miniMapCentered){miniMap.setView([lat,lng],15,{animate:false});miniMapCentered=true;}
+    else miniMap.panTo([lat,lng],{animate:true,duration:.55});
+    updateMiniStreet(lat,lng);
+  }
+  function miniDistance(a,b,c,d){
+    const rad=x=>x*Math.PI/180,dl=rad(c-a),dn=rad(d-b),x=Math.sin(dl/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(dn/2)**2;
+    return 12742000*Math.atan2(Math.sqrt(x),Math.sqrt(Math.max(0,1-x)));
+  }
+  async function updateMiniStreet(lat,lng){
+    miniStreetLastPosition={lat,lng};
+    if(miniStreetBusy)return;
+    const now=Date.now();
+    if(miniStreetLookupLat!==null&&miniDistance(miniStreetLookupLat,miniStreetLookupLng,lat,lng)<12&&now-miniStreetLastAt<30000){miniStreetLastPosition=null;return;}
+    const wait=Math.max(0,5000-(now-miniStreetLastAt));
+    if(wait>0){
+      if(miniStreetTimer)clearTimeout(miniStreetTimer);
+      miniStreetTimer=setTimeout(()=>{miniStreetTimer=null;const p=miniStreetLastPosition;if(p)updateMiniStreet(p.lat,p.lng);},wait);
+      return;
+    }
+    const requested={lat,lng};
+    miniStreetLastPosition=null;
+    miniStreetBusy=true;miniStreetLastAt=now;miniStreetLookupLat=lat;miniStreetLookupLng=lng;
+    try{
+      const url='https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat='+encodeURIComponent(lat)+'&lon='+encodeURIComponent(lng)+'&zoom=18&addressdetails=1';
+      const response=await fetch(url,{headers:{Accept:'application/json'}});
+      if(!response.ok)throw new Error('Street lookup unavailable');
+      const data=await response.json(),a=data.address||{};
+      const road=a.road||a.residential||a.pedestrian||a.living_street||a.service||a.unclassified||a.tertiary||a.secondary||a.primary||a.footway||a.path;
+      const latest=miniStreetLastPosition;
+      if(!latest||miniDistance(requested.lat,requested.lng,latest.lat,latest.lng)<12){
+        const rawStreetName=road||data.name||'Street name unavailable at this location';
+        $('miniMapStreet').textContent=/^watts(?:\s+road|\s+rd\.?)?$/i.test(String(rawStreetName).trim())?'Highway 41':rawStreetName;
+        miniStreetLastPosition=null;
+      }
+    }catch(e){
+      if(!miniStreetLastPosition)$('miniMapStreet').textContent='Street name temporarily unavailable';
+    }finally{
+      miniStreetBusy=false;
+      if(miniStreetLastPosition&&miniDistance(requested.lat,requested.lng,miniStreetLastPosition.lat,miniStreetLastPosition.lng)>=12){
+        const p=miniStreetLastPosition;
+        const delay=Math.max(0,5000-(Date.now()-miniStreetLastAt));
+        if(miniStreetTimer)clearTimeout(miniStreetTimer);
+        miniStreetTimer=setTimeout(()=>{miniStreetTimer=null;const latest=miniStreetLastPosition||p;updateMiniStreet(latest.lat,latest.lng);},delay);
+      }else if(miniStreetLastPosition){miniStreetLastPosition=null;}
+    }
+  }
+
+  const message = text => $('message').textContent = text;
+  function setTracking(active){
+    $('startBtn').disabled=active;$('stopBtn').disabled=!active;
+    $('startBtn').classList.toggle('active-start',!!active);
+    $('stopBtn').classList.toggle('active-stop',!active);
+    $('startBtn').setAttribute('aria-pressed',String(!!active));
+    $('stopBtn').setAttribute('aria-pressed',String(!active));
+    $('gpsState').textContent=active?'Active':'Stopped';
+  }
+  async function requestScreenWakeLock(){
+    if(document.visibilityState!=='visible'){$('screenState').textContent='Screen keep-awake: page must be visible';return false;}
+    // NoSleep is enabled first while the Start button still carries a user gesture;
+    // it provides a video-based fallback for browsers without the Screen Wake Lock API.
+    if(!noSleep&&typeof window.NoSleep==='function')noSleep=new NoSleep();
+    if(noSleep&&!noSleepEnabled){try{await noSleep.enable();noSleepEnabled=true;}catch(e){noSleepEnabled=false;}}
+    if('wakeLock' in navigator){
+      try{
+        if(wakeLock&&!wakeLock.released){$('screenState').textContent='Screen keep-awake: active';return true;}
+        const lock=await navigator.wakeLock.request('screen');wakeLock=lock;
+        $('screenState').textContent='Screen keep-awake: active';
+        lock.addEventListener('release',()=>{if(wakeLock===lock)wakeLock=null;if(trackingRequested&&document.visibilityState==='visible')$('screenState').textContent=noSleepEnabled?'Screen keep-awake: fallback active':'Screen keep-awake: reacquiring…';});
+        return true;
+      }catch(e){
+        if(noSleepEnabled){$('screenState').textContent='Screen keep-awake: fallback active';return true;}
+        $('screenState').textContent='Screen keep-awake: unavailable ('+e.name+')';return false;
+      }
+    }
+    if(noSleepEnabled){$('screenState').textContent='Screen keep-awake: fallback active';return true;}
+    $('screenState').textContent='Screen keep-awake: unavailable in this browser';return false;
+  }
+  async function releaseScreenWakeLock(){
+    if(wakeLock){const lock=wakeLock;wakeLock=null;try{await lock.release();}catch(e){}}
+    if(noSleep&&noSleepEnabled){try{noSleep.disable();}catch(e){}noSleepEnabled=false;}
+    $('screenState').textContent='Screen keep-awake: off';
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible' && trackingRequested){
+      if(wakeLock===null)requestScreenWakeLock();
+      if(lastGpsFixAt&&Date.now()-lastGpsFixAt>45000){
+        recordInterruption('A gap in GPS updates was detected while the page was inactive.',lastGpsFixAt);
+        if(!gpsRetryTimer)scheduleGpsRestart('The transmitter resumed after being in the background.');
+      }else if(watchId===null&&!gpsRetryTimer)startGpsWatch();
+    }else if(document.visibilityState==='hidden' && trackingRequested){
+      $('screenState').textContent='Screen keep-awake: page hidden; GPS may pause';
+    }
+  });
+  function clockTime(value){return value?new Date(value).toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'}):'—';}
+  function updateHealth(){
+    if(!trackingRequested){$('healthState').textContent='Stopped';return;}
+    const now=Date.now(), gpsAge=lastGpsFixAt?now-lastGpsFixAt:Infinity, sendAge=lastFirebaseSuccessAt?now-lastFirebaseSuccessAt:Infinity;
+    if(lastGpsFixAt&&gpsAge<=45000&&sendAge>30000)recordInterruption('Firebase uploads have been delayed or interrupted.',lastFirebaseSuccessAt||now);
+    if(document.visibilityState==='visible'&&!gpsRetryTimer&&((lastGpsFixAt&&gpsAge>45000)||(!lastGpsFixAt&&gpsStartedAt&&now-gpsStartedAt>45000))){
+      if(lastGpsFixAt)recordInterruption('GPS updates stopped arriving.',lastGpsFixAt);
+      scheduleGpsRestart('No GPS fix has arrived recently.');
+    }
+    if(!lastGpsFixAt){$('healthState').textContent='Waiting for GPS';$('gpsState').textContent='Acquiring…';}
+    else if(gpsAge>45000){$('healthState').textContent='GPS STALE';$('gpsState').textContent='No recent fix';}
+    else if(!firebaseConnected){$('healthState').textContent='No Firebase connection';$('gpsState').textContent='GPS receiving';}
+    else if(sendAge>30000){$('healthState').textContent='Upload delayed';$('gpsState').textContent='GPS receiving';}
+    else{$('healthState').textContent='Transmitting';$('gpsState').textContent='Active';}
+  }
+  function clearGpsRetry(){if(gpsRetryTimer){clearTimeout(gpsRetryTimer);gpsRetryTimer=null;}}
+  function scheduleGpsRestart(reason){
+    if(!trackingRequested||gpsRetryTimer)return;
+    if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;}
+    const delay=gpsRetryDelay;gpsRetryDelay=Math.min(gpsRetryDelay*2,60000);
+    $('gpsState').textContent='Reconnecting…';$('healthState').textContent='GPS retry in '+Math.ceil(delay/1000)+'s';
+    message(reason+' Retrying GPS automatically in '+Math.ceil(delay/1000)+' seconds.');
+    gpsRetryTimer=setTimeout(()=>{gpsRetryTimer=null;if(trackingRequested&&document.visibilityState==='visible')startGpsWatch();},delay);
+  }
+  function startHealthMonitor(){
+    if(healthTimer)clearInterval(healthTimer);
+    healthTimer=setInterval(updateHealth,5000);
+  }
+  function stopHealthMonitor(){
+    if(healthTimer){clearInterval(healthTimer);healthTimer=null;}
+    $('healthState').textContent='Stopped';
+  }
+  loadDiagnostics();
+  try {
+    firebase.initializeApp(window.SANTA_FIREBASE_CONFIG);
+    auth = firebase.auth(); db = firebase.database();
+    connectionRef=db.ref('.info/connected');
+    connectionHandler=s=>{firebaseConnected=s.val()===true;$('connectionState').textContent=firebaseConnected?'Connected':'Offline';updateHealth();};
+    connectionRef.on('value',connectionHandler);
+  } catch(e) { message('Firebase setup error: '+e.message); return; }
+  $('loginBtn').onclick = async () => {
+    const password=$('password').value;
+    if(!password){message('Enter the access password.');return;}
+    $('loginBtn').disabled=true;
+    try {
+      const response=await fetch('https://santa-tracker-auth.mitchellgeissler.workers.dev/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password})});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||'Authentication failed.');
+      await auth.signInWithCustomToken(result.token);
+      $('password').value='';
+      message('Signed in. You can start tracking.');
+    } catch(e){message('Sign-in failed: '+e.message);}
+    finally{$('loginBtn').disabled=false;}
+  };
+  let controlListener=null;
+  initMiniMap();
+  auth.onAuthStateChanged(user => {
+    const allowed = user && window.SANTA_TRACKER_ALLOWED_UIDS.includes(user.uid);
+    setTracking(!!(allowed&&trackingRequested));
+    if(controlListener){db.ref('santa/control/trackingEnabled').off('value',controlListener);controlListener=null;}
+    $('loginPanel').classList.toggle('hidden',!!allowed);
+    $('trackerPanel').classList.toggle('hidden',!allowed);
+    if(allowed&&miniMap)setTimeout(()=>miniMap.invalidateSize(),220);
+    if(user && !allowed){stopTrackingLocal();auth.signOut();message('This account is not authorized to transmit Santa’s location.');}
+    else if(allowed){
+      message('Authenticated. You can start tracking here or use the Admin Control page.');
+      controlListener=s=>{remoteTrackingEnabled=s.val()===true;if(remoteTrackingEnabled){db.ref('santa/current').once('value').then(current=>updateMiniMap(current.val()));if(watchId===null)startTracking();}else{updateMiniMap(null);if(trackingRequested){stopTrackingLocal();message('Tracking was turned off from Admin Control.');}}};
+      db.ref('santa/current').on('value',s=>updateMiniMap(s.val()));
+      db.ref('santa/control/trackingEnabled').on('value',controlListener);
+    } else {stopTrackingLocal();message('Sign in with the Firebase account authorized for Santa tracking.');}
+  });
+  async function startTracking(){
+    if(watchId!==null||trackingRequested)return;
+    if(!auth.currentUser || !window.SANTA_TRACKER_ALLOWED_UIDS.includes(auth.currentUser.uid)){message('Please sign in with the authorized tracking account.');return;}
+    if(!navigator.geolocation){message('This browser does not support geolocation.');return;}
+    trackingRequested=true;
+    lastGpsFixAt=0;lastFirebaseSuccessAt=0;gpsRetryDelay=5000;gpsStartedAt=Date.now();
+    $('gpsFixTime').textContent='Waiting…';$('firebaseTime').textContent='Waiting…';
+    setTracking(true);startHealthMonitor();updateHealth();
+    await requestScreenWakeLock();
+    message('Requesting GPS permission…');
+    startGpsWatch();
+  }
+  function startGpsWatch(){
+    if(!trackingRequested||watchId!==null||!navigator.geolocation)return;
+    clearGpsRetry();
+    const generation=++gpsWatchGeneration;gpsStartedAt=Date.now();
+    watchId=navigator.geolocation.watchPosition(async position=>{
+      if(generation!==gpsWatchGeneration||!trackingRequested)return;
+      const {latitude:lat,longitude:lng,accuracy,speed}=position.coords,timestamp=Date.now();
+      if(lastGpsFixAt&&timestamp-lastGpsFixAt>45000)recordInterruption('A long gap between GPS fixes was detected.',lastGpsFixAt);
+      lastGpsFixAt=timestamp;gpsRetryDelay=5000;
+      $('gpsFixTime').textContent=clockTime(timestamp);
+      $('accuracy').textContent=Math.round(accuracy*3.28084).toLocaleString()+' ft';
+      updateHealth();
+      try{
+        await db.ref('santa/current').set({lat,lng,accuracy,speedMps:Number.isFinite(speed)&&speed>=0?speed:null,updatedAt:timestamp,status:'live'});
+        lastFirebaseSuccessAt=Date.now();$('firebaseTime').textContent=clockTime(lastFirebaseSuccessAt);recordRecovery(lastFirebaseSuccessAt);updateHealth();
+        // TEST ONLY: publish the same fix to the Cloudflare relay. Firebase remains primary.
+        try {
+          const relayToken = await auth.currentUser.getIdToken();
+          const relayResponse = await fetch('https://pearl-river-santa-live-relay.mitchellgeissler.workers.dev/publish', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + relayToken },
+            body: JSON.stringify({ lat, lng, accuracy, speedMps: Number.isFinite(speed) && speed >= 0 ? speed : null, updatedAt: timestamp, status: 'live' })
+          });
+          if (!relayResponse.ok) {
+            const relayError = await relayResponse.text();
+            console.warn('Cloudflare relay publish failed; Firebase remains active:', relayResponse.status, relayError);
+          } else {
+            console.info('Cloudflare relay publish succeeded:', await relayResponse.json());
+          }
+        } catch (relayError) {
+          console.warn('Cloudflare relay unavailable; Firebase remains active:', relayError);
+        }
+        const moved=!lastHistoryPosition||distanceMeters(lastHistoryPosition.lat,lastHistoryPosition.lng,lat,lng)>=20;
+        if(moved||timestamp-lastHistoryAt>=30000){await db.ref('santa/history').push({lat,lng,accuracy,timestamp});lastHistoryAt=timestamp;lastHistoryPosition={lat,lng};}
+        message('GPS is sending Santa’s location. Keep this page open and your phone awake.');
+      }catch(e){message('Could not send GPS update: '+e.message);}
+    },error=>{
+      if(generation!==gpsWatchGeneration||!trackingRequested)return;
+      if(error.code===1){gpsWatchGeneration++;watchId=null;trackingRequested=false;clearGpsRetry();setTracking(false);stopHealthMonitor();releaseScreenWakeLock();message('GPS permission denied. Allow location access for this site, then start tracking again.');}
+      else{message('GPS temporarily unavailable: '+error.message+'. Automatic recovery will retry.');scheduleGpsRestart('GPS temporarily unavailable.');}
+    },{enableHighAccuracy:true,maximumAge:5000,timeout:20000});
+  }
+  function stopTrackingLocal(){trackingRequested=false;gpsWatchGeneration++;clearGpsRetry();if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null;}setTracking(false);stopHealthMonitor();releaseScreenWakeLock();}
+    let startHoldTimer=null,startHoldPointer=null;
+  function cancelStartHold(showHint){
+    if(startHoldTimer!==null){clearTimeout(startHoldTimer);startHoldTimer=null;}
+    $('startBtn').classList.remove('holding');startHoldPointer=null;
+    if(showHint&&!trackingRequested)message('Keep holding the green check for 3 seconds to start Santa tracking.');
+  }
+  async function confirmStartTracking(){
+    if(trackingRequested)return;
+    cancelStartHold(false);
+    $('startBtn').disabled=true;
+    message('Starting Santa tracking…');
+    try{
+      await requestScreenWakeLock();
+      await db.ref('santa/control/trackingEnabled').set(true);
+      startTracking();
+    }catch(e){
+      message('Could not start tracking: '+e.message);
+    }finally{
+      $('startBtn').disabled=false;
+    }
+  }
+  function beginStartHold(pointerId){
+    if(trackingRequested||$('startBtn').disabled||startHoldTimer!==null)return;
+    startHoldPointer=pointerId;
+    $('startBtn').classList.add('holding');
+    message('Keep holding for 3 seconds to start Santa tracking.');
+    startHoldTimer=setTimeout(()=>{startHoldTimer=null;confirmStartTracking();},3000);
+  }
+  const startButton=$('startBtn');
+  startButton.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='mouse'&&event.button!==0)return;
+    event.preventDefault();beginStartHold(event.pointerId);
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(type=>startButton.addEventListener(type,event=>{
+    if(startHoldPointer===null||event.pointerId!==startHoldPointer)return;
+    if(startHoldTimer!==null)cancelStartHold(true);
+  }));
+  startButton.addEventListener('contextmenu',event=>event.preventDefault());
+  startButton.addEventListener('keydown',event=>{
+    if((event.key===' '||event.key==='Enter')&&!event.repeat){event.preventDefault();beginStartHold('keyboard');}
+  });
+  startButton.addEventListener('keyup',event=>{
+    if((event.key===' '||event.key==='Enter')&&startHoldPointer==='keyboard'&&startHoldTimer!==null)cancelStartHold(true);
+  });
+  startButton.addEventListener('blur',()=>{if(startHoldTimer!==null)cancelStartHold(true);});
+
+  function distanceMeters(a,b,c,d){const r=6371000,rad=x=>x*Math.PI/180,dl=rad(c-a),dn=rad(d-b);const x=Math.sin(dl/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(dn/2)**2;return 2*r*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));}
+  window.addEventListener('online',()=>{if(trackingRequested)message('Internet connection restored. Firebase is reconnecting…');});
+  window.addEventListener('offline',()=>{if(trackingRequested){$('connectionState').textContent='Offline';$('healthState').textContent='Waiting for internet';message('Internet connection lost. GPS may continue locally; Firebase will sync when connection returns.');}});
+    let stopHoldTimer=null,stopHoldPointer=null,stopHoldCompleted=false;
+  function cancelStopHold(showHint){
+    if(stopHoldTimer!==null){clearTimeout(stopHoldTimer);stopHoldTimer=null;}
+    $('stopBtn').classList.remove('holding');stopHoldPointer=null;
+    if(showHint&&trackingRequested)message('Keep holding the red X for 3 seconds to stop Santa tracking.');
+  }
+  async function confirmStopTracking(){
+    if(!trackingRequested)return;
+    stopHoldCompleted=true;cancelStopHold(false);
+    $('stopBtn').disabled=true;
+    message('Stopping Santa tracking…');
+    try{
+      await db.ref('santa/control/trackingEnabled').set(false);
+      stopTrackingLocal();
+      await db.ref('santa/current/status').set('stopped');
+      message('Tracking stopped. The public map will hide Santa’s live marker.');
+    }catch(e){
+      message('Tracking stopped locally, but status update failed: '+e.message);
+    }
+  }
+  function beginStopHold(pointerId){
+    if(!trackingRequested||$('stopBtn').disabled||stopHoldTimer!==null)return;
+    stopHoldPointer=pointerId;stopHoldCompleted=false;
+    $('stopBtn').classList.add('holding');
+    message('Keep holding for 3 seconds to stop Santa tracking.');
+    stopHoldTimer=setTimeout(()=>{stopHoldTimer=null;confirmStopTracking();},3000);
+  }
+  const stopButton=$('stopBtn');
+  stopButton.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='mouse'&&event.button!==0)return;
+    event.preventDefault();beginStopHold(event.pointerId);
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(type=>stopButton.addEventListener(type,event=>{
+    if(stopHoldPointer===null||event.pointerId!==stopHoldPointer)return;
+    if(stopHoldTimer!==null)cancelStopHold(true);
+  }));
+  stopButton.addEventListener('contextmenu',event=>event.preventDefault());
+  stopButton.addEventListener('keydown',event=>{
+    if((event.key===' '||event.key==='Enter')&&!event.repeat){event.preventDefault();beginStopHold('keyboard');}
+  });
+  stopButton.addEventListener('keyup',event=>{
+    if((event.key===' '||event.key==='Enter')&&stopHoldPointer==='keyboard'&&stopHoldTimer!==null)cancelStopHold(true);
+  });
+  stopButton.addEventListener('blur',()=>{if(stopHoldTimer!==null)cancelStopHold(true);});
+    let logoutHoldTimer=null,logoutHoldPointer=null;
+  function cancelLogoutHold(showHint){
+    if(logoutHoldTimer!==null){clearTimeout(logoutHoldTimer);logoutHoldTimer=null;}
+    $('logoutBtn').classList.remove('holding');logoutHoldPointer=null;
+    if(showHint)message('Keep holding Sign Out for 5 seconds to sign out.');
+  }
+  async function confirmLogout(){
+    cancelLogoutHold(false);
+    $('logoutBtn').disabled=true;
+    message('Signing out…');
+    try{await db.ref('santa/control/trackingEnabled').set(false);}catch(e){}
+    stopTrackingLocal();
+    try{await auth.signOut();}catch(e){message('Could not sign out: '+e.message);$('logoutBtn').disabled=false;}
+  }
+  function beginLogoutHold(pointerId){
+    if($('logoutBtn').disabled||logoutHoldTimer!==null)return;
+    logoutHoldPointer=pointerId;$('logoutBtn').classList.add('holding');
+    message('Keep holding Sign Out for 5 seconds.');
+    logoutHoldTimer=setTimeout(()=>{logoutHoldTimer=null;confirmLogout();},5000);
+  }
+  const logoutButton=$('logoutBtn');
+  logoutButton.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='mouse'&&event.button!==0)return;
+    event.preventDefault();beginLogoutHold(event.pointerId);
+  });
+  ['pointerup','pointercancel','pointerleave'].forEach(type=>logoutButton.addEventListener(type,event=>{
+    if(logoutHoldPointer===null||event.pointerId!==logoutHoldPointer)return;
+    if(logoutHoldTimer!==null)cancelLogoutHold(true);
+  }));
+  logoutButton.addEventListener('contextmenu',event=>event.preventDefault());
+  logoutButton.addEventListener('keydown',event=>{
+    if((event.key===' '||event.key==='Enter')&&!event.repeat){event.preventDefault();beginLogoutHold('keyboard');}
+  });
+  logoutButton.addEventListener('keyup',event=>{
+    if((event.key===' '||event.key==='Enter')&&logoutHoldPointer==='keyboard'&&logoutHoldTimer!==null)cancelLogoutHold(true);
+  });
+  logoutButton.addEventListener('blur',()=>{if(logoutHoldTimer!==null)cancelLogoutHold(true);});
+  window.addEventListener('beforeunload',()=>{if(watchId!==null)navigator.geolocation.clearWatch(watchId);});
+})();
+</script>
+</body>
+</html>
