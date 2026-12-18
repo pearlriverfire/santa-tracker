@@ -152,6 +152,13 @@ export class SantaLiveRoom {
       try { payload = JSON.parse(raw); }
       catch { return new Response("Invalid JSON", { status: 400 }); }
 
+      // Recheck immediately before committing/broadcasting. The first check
+      // happens before the request body is read; OFFLINE may arrive while that
+      // asynchronous read is in progress.
+      const stoppedBeforeBroadcast = await this.state.storage.get("stopped");
+      if (stoppedBeforeBroadcast === true) {
+        return Response.json({ ok: false, error: "Transmitter stopped before GPS publish completed" }, { status: 409 });
+      }
       const message = JSON.stringify({
         type: "location",
         receivedAt: Date.now(),
