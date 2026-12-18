@@ -2794,6 +2794,7 @@ header.tracker-image-header + main > .schedule-panel{margin-top:0!important}
     }
   }
     function updateCurrent(current){
+    lastCurrentRecord=current;
     const lat=Number(current&&current.lat),lng=Number(current&&current.lng);
     const hasCoordinates=!!current&&Number.isFinite(lat)&&Number.isFinite(lng)&&lat>=-90&&lat<=90&&lng>=-180&&lng<=180;
     const rawUpdatedAt=current&&(current.updatedAt??current.timestamp);
@@ -2804,7 +2805,7 @@ header.tracker-image-header + main > .schedule-panel{margin-top:0!important}
     // or Firebase serializes the coordinates as strings.
     if(hasCoordinates)updateStreet(lat,lng);
     const wasTrackingOn=santaGpsLive;
-    const trackingOn=hasCoordinates&&current.status!=='stopped'&&age>=-30000&&age<120000;
+    const trackingOn=hasCoordinates&&current.status!=='stopped'&&age>=-30000&&age<30000;
     santaGpsLive=trackingOn;
     if(wasTrackingOn!==trackingOn){
       const selectedPlan=selectedPlanId&&plannedTracks[selectedPlanId]?plannedTracks[selectedPlanId]:null;
@@ -3164,6 +3165,14 @@ function connectSantaRelay(){
   }
 }
 connectSantaRelay();
+// Re-evaluate the last relay fix even when no new WebSocket message arrives.
+// This removes the live marker 30 seconds after the final GPS update.
+window.setInterval(()=>{
+  if(santaGpsLive&&lastCurrentRecord){
+    const stamp=Number(lastCurrentRecord.updatedAt??lastCurrentRecord.timestamp);
+    if(!Number.isFinite(stamp)||Date.now()-stamp>=30000)updateCurrent(lastCurrentRecord);
+  }
+},5000);
 async function fetchPublicFirebaseValue(path){
   const base=String(window.SANTA_FIREBASE_CONFIG.databaseURL||'').replace(/\/$/,'');
   if(!base)throw new Error('Firebase database URL is missing.');
