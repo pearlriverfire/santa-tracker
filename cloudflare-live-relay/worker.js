@@ -81,7 +81,7 @@ export default {
       if (!env.FIREBASE_WEB_API_KEY) return json({ error: "Firebase verification is not configured" }, 503, origin);
 
       const authorization = request.headers.get("Authorization") || "";
-      const match = authorization.match(/^Bearer\\s+(.+)$/i);
+      const match = authorization.match(/^Bearer\s+(.+)$/i);
       if (!match) return json({ error: "Firebase bearer token required" }, 401, origin);
       const uid = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY);
       if (!uid) return json({ error: "Unauthorized Firebase account" }, 401, origin);
