@@ -1,7 +1,8 @@
 const ALLOWED_ORIGINS = new Set([
   "https://www.pearlriverfire.org",
   "https://pearlriverfire.org",
-  "https://pearlriverfire.github.io"
+  "https://pearlriverfire.github.io",
+  "https://pearl-river-santa-live-relay.mitchellgeissler.workers.dev"
 ]);
 
 // These are the same transmitter UIDs already authorized by the Santa Tracker.
@@ -59,6 +60,10 @@ export default {
           "Vary": "Origin"
         }
       });
+    }
+
+    if (url.pathname === "/phone-test" && request.method === "GET") {
+      return env.ASSETS.fetch(new Request(new URL("/phone-relay-test.html", request.url), request));
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
