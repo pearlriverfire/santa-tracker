@@ -2793,7 +2793,13 @@ header.tracker-image-header + main > .schedule-panel{margin-top:0!important}
       }
     }
   }
-    function updateCurrent(current){
+    let lastCurrentRecord=null;
+    function updateCurrent(current,source){
+    const incomingUpdatedAt=Number(current&&(current.updatedAt??current.timestamp));
+    const previousUpdatedAt=Number(lastCurrentRecord&&(lastCurrentRecord.updatedAt??lastCurrentRecord.timestamp));
+    // Prevent delayed Firebase fallback events from overwriting newer relay fixes or OFFLINE signals.
+    if(lastCurrentRecord&&Number.isFinite(incomingUpdatedAt)&&Number.isFinite(previousUpdatedAt)&&incomingUpdatedAt<previousUpdatedAt)return;
+    lastCurrentRecord=current;
     const lat=Number(current&&current.lat),lng=Number(current&&current.lng);
     const hasCoordinates=!!current&&Number.isFinite(lat)&&Number.isFinite(lng)&&lat>=-90&&lat<=90&&lng>=-180&&lng<=180;
     const rawUpdatedAt=current&&(current.updatedAt??current.timestamp);
@@ -2804,7 +2810,7 @@ header.tracker-image-header + main > .schedule-panel{margin-top:0!important}
     // or Firebase serializes the coordinates as strings.
     if(hasCoordinates)updateStreet(lat,lng);
     const wasTrackingOn=santaGpsLive;
-    const trackingOn=hasCoordinates&&current.status!=='stopped'&&age>=-30000&&age<120000;
+    const trackingOn=hasCoordinates&&current.status!=='stopped'&&age>=-30000&&age<30000;
     santaGpsLive=trackingOn;
     if(wasTrackingOn!==trackingOn){
       const selectedPlan=selectedPlanId&&plannedTracks[selectedPlanId]?plannedTracks[selectedPlanId]:null;
@@ -3139,7 +3145,41 @@ header.tracker-image-header + main > .schedule-panel{margin-top:0!important}
     if(!window.firebase || !window.SANTA_FIREBASE_CONFIG) throw new Error('Firebase configuration did not load.');
     firebase.initializeApp(window.SANTA_FIREBASE_CONFIG);
     const db = firebase.database();
-    db.ref('santa/current').on('value',s=>updateCurrent(s.val()),err=>{statusEl.textContent='Unable to read Santa’s location: '+err.message;});
+    // Firebase remains the fallback source; WebSocket delivers immediate live/offline events.
+    db.ref('santa/current').on('value',s=>updateCurrent(s.val(),'firebase'),err=>{statusEl.textContent='Unable to read Santa’s location: '+err.message;});
+    let relaySocket=null,relayRetryMs=1500,relayStopped=false;
+    function connectSantaRelay(){
+      if(relayStopped)return;
+      try{
+        relaySocket=new WebSocket('wss://pearl-river-santa-live-relay.mitchellgeissler.workers.dev/ws');
+        relaySocket.onopen=()=>{relayRetryMs=1500;console.info('Cloudflare Santa live relay connected.');};
+        relaySocket.onmessage=event=>{
+          try{
+            const relayMessage=JSON.parse(event.data);
+            if(relayMessage&&relayMessage.type==='location'&&relayMessage.data)updateCurrent(relayMessage.data,'relay');
+            else if(relayMessage&&relayMessage.type==='offline')updateCurrent({status:'stopped',updatedAt:Date.now()},'relay');
+          }catch(error){console.warn('Ignored invalid Santa relay message.',error);}
+        };
+        relaySocket.onerror=()=>console.warn('Santa live relay connection error; Firebase fallback remains active.');
+        relaySocket.onclose=()=>{
+          if(relayStopped)return;
+          window.setTimeout(connectSantaRelay,relayRetryMs);
+          relayRetryMs=Math.min(15000,relayRetryMs*2);
+        };
+      }catch(error){
+        console.warn('Unable to open Santa live relay; Firebase fallback remains active.',error);
+        window.setTimeout(connectSantaRelay,relayRetryMs);
+        relayRetryMs=Math.min(15000,relayRetryMs*2);
+      }
+    }
+    connectSantaRelay();
+    window.addEventListener('beforeunload',()=>{relayStopped=true;if(relaySocket)relaySocket.close();});
+    window.setInterval(()=>{
+      if(santaGpsLive&&lastCurrentRecord){
+        const stamp=Number(lastCurrentRecord.updatedAt??lastCurrentRecord.timestamp);
+        if(!Number.isFinite(stamp)||Date.now()-stamp>=30000)updateCurrent(lastCurrentRecord,'stale-check');
+      }
+    },5000);
     db.ref('santa/settings/liveIconOpacity').on('value',s=>{
       const value=Number(s.val());
       liveSantaIconOpacity=Number.isFinite(value)?Math.max(0,Math.min(100,value))/100:1;
