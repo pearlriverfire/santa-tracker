@@ -489,10 +489,15 @@
       updateHealth();
       try{
         await db.ref('santa/current').set({lat,lng,accuracy,speedMps:Number.isFinite(speed)&&speed>=0?speed:null,updatedAt:timestamp,status:'live'});
+        // A Firebase write can finish after Stop was pressed. Never let that queued fix
+        // continue on to the relay once this GPS watch generation has been stopped.
+        if(generation!==gpsWatchGeneration||!trackingRequested)return;
         lastFirebaseSuccessAt=Date.now();$('firebaseTime').textContent=clockTime(lastFirebaseSuccessAt);recordRecovery(lastFirebaseSuccessAt);updateHealth();
         // TEST ONLY: publish the same fix to the Cloudflare relay. Firebase remains primary.
         try {
           const relayToken = await auth.currentUser.getIdToken();
+          // Recheck after the asynchronous token refresh; Stop may have happened while waiting.
+          if(generation!==gpsWatchGeneration||!trackingRequested)return;
           const relayResponse = await fetch('https://pearl-river-santa-live-relay.mitchellgeissler.workers.dev/publish', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + relayToken },
