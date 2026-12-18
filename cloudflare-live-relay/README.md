@@ -4,6 +4,8 @@ This folder contains an isolated Cloudflare Worker + SQLite-backed Durable Objec
 
 **This is a test branch. It does not change the production GitHub Pages tracker, Firebase listeners, transmitter, admin console, or public URL.**
 
+Cloudflare Git integration is configured to deploy this folder from the `cloudflare-live-relay-test` branch.
+
 ## Endpoints
 
 - `GET /health` — basic deployment check.
