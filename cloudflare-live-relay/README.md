@@ -11,6 +11,7 @@ Cloudflare Git integration is configured to deploy this folder from the `cloudfl
 - `GET /health` — basic deployment check.
 - `GET /ws` — receive-only WebSocket for approved Pearl River Fire origins.
 - `POST /publish` — authenticated transmitter endpoint. Requires `Authorization: Bearer <Firebase ID token>` and a JSON GPS location object.
+- `POST /offline` — authenticated transmitter endpoint. Requires the same Bearer token and immediately broadcasts and persists the stopped state.
 
 The relay verifies the Firebase ID token with Firebase Identity Toolkit and permits only the two existing authorized transmitter UIDs. No permanent publisher secret is embedded in browser code.
 
@@ -19,7 +20,7 @@ The relay forwards the location inside a message shaped like:
 { "type": "location", "receivedAt": 0, "data": { } }
 ```
 
-A newly connected viewer receives the most recently published message, if one exists.
+A newly connected viewer receives the most recently published message, if one exists. When tracking stops, `/offline` replaces the stored message with an explicit offline state and immediately broadcasts it to connected viewers.
 
 ## Cloudflare configuration
 
@@ -30,7 +31,7 @@ After the Worker redeploys, confirm `GET https://<worker-host>/health` returns `
 ## Safe test sequence
 
 1. Deploy and test the relay without changing the live website.
-2. Add a separate opt-in publisher to the GPS transmitter. It must obtain a fresh Firebase ID token with `auth.currentUser.getIdToken()`, send it as a Bearer token, and continue writing to Firebase exactly as it does now.
+2. Test the transmitter's authenticated `/publish` and `/offline` calls. It must obtain a fresh Firebase ID token with `auth.currentUser.getIdToken()`, send it as a Bearer token, and continue writing GPS data to Firebase exactly as it does now.
 3. Test with a controlled GPS sample and a hidden/test-only viewer page; compare coordinates and timestamps with Firebase.
 4. Load-test simulated viewers and verify update latency, reconnect behavior, CPU/daily request usage, and Cloudflare limits.
 5. Only after those tests pass should a separate opt-in change be considered for the production public page. Keep the Firebase read path available as a one-switch fallback.
