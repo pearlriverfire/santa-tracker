@@ -3148,8 +3148,11 @@ function connectSantaRelay(){
     relaySocket=new WebSocket('wss://pearl-river-santa-live-relay.mitchellgeissler.workers.dev/ws');
     relaySocket.onopen=()=>{relayRetryMs=1500;console.info('Cloudflare Santa viewer connected.');};
     relaySocket.onmessage=event=>{
-      try{const message=JSON.parse(event.data);if(message&&message.type==='location'&&message.data)updateCurrent(message.data);}
-      catch(error){console.warn('Ignored invalid Cloudflare location message.',error);}
+      try{
+        const message=JSON.parse(event.data);
+        if(message&&message.type==='location'&&message.data)updateCurrent(message.data);
+        else if(message&&message.type==='offline')updateCurrent({status:'stopped',updatedAt:Date.now()});
+      }catch(error){console.warn('Ignored invalid Cloudflare location message.',error);}
     };
     relaySocket.onerror=()=>console.warn('Cloudflare Santa viewer connection error.');
     relaySocket.onclose=()=>{
