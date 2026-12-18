@@ -1,0 +1,11 @@
+name = "pearl-river-santa-live-relay"
+main = "worker.js"
+compatibility_date = "2026-12-18"
+
+[[durable_objects.bindings]]
+name = "SANTA_LIVE_ROOM"
+class_name = "SantaLiveRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SantaLiveRoom"]
