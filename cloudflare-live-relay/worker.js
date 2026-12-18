@@ -62,7 +62,7 @@ export default {
       });
     }
 
-    if (url.pathname === "/phone-test" && request.method === "GET") {
+    if ((url.pathname === "/phone-test" || url.pathname === "/phone-relay-test") && request.method === "GET") {
       return env.ASSETS.fetch(new Request(new URL("/phone-relay-test.html", request.url), request));
     }
 
