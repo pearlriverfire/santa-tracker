@@ -3076,7 +3076,29 @@ header.tracker-image-header + main > .schedule-panel{margin-top:0!important}
    }
    map.on('zoomend',updateRouteArrowVisibility);
   const photoMapLayer=L.layerGroup().addTo(map);
-  function availablePlans(){return Object.entries(plannedTracks).filter(([,p])=>p&&/^\d{4}-\d{2}-\d{2}$/.test(p.date||'')&&Array.isArray(p.points)&&(p.type==='marker'?p.points.length>=1:p.points.length>=2)).sort((a,b)=>(a[1].date+a[1].time).localeCompare(b[1].date+b[1].time));}
+  function normalizePlanDate(value){
+    if(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value))return value;
+    if(typeof value==='string'){
+      const us=value.trim().match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+      if(us)return us[3]+'-'+String(us[1]).padStart(2,'0')+'-'+String(us[2]).padStart(2,'0');
+    }
+    const parsed=typeof value==='number'?new Date(value):new Date(value||'');
+    if(!Number.isFinite(parsed.getTime()))return '';
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(parsed);
+    const part={};parts.forEach(x=>{if(x.type!=='literal')part[x.type]=x.value;});
+    return part.year+'-'+part.month+'-'+part.day;
+  }
+  function availablePlans(){
+    return Object.entries(plannedTracks).map(([id,raw])=>{
+      if(!raw||!Array.isArray(raw.points))return null;
+      const date=normalizePlanDate(raw.date);
+      if(!date)return null;
+      const points=raw.points.map(pt=>({lat:Number(pt&&(pt.lat??pt.latitude)),lng:Number(pt&&(pt.lng??pt.longitude))})).filter(pt=>Number.isFinite(pt.lat)&&Number.isFinite(pt.lng)&&Math.abs(pt.lat)<=90&&Math.abs(pt.lng)<=180);
+      const type=raw.type==='marker'||raw.type==='visit'||raw.type==='santaVisit'?'marker':'route';
+      if(type==='marker'?points.length<1:points.length<2)return null;
+      return [id,{...raw,date,points,type}];
+    }).filter(Boolean).sort((a,b)=>(a[1].date+(a[1].time||'')).localeCompare(b[1].date+(b[1].time||'')));
+  }
   function centralPlanDate(){const parts=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v={};parts.forEach(p=>{if(p.type!=='literal')v[p.type]=p.value;});return v.year+'-'+v.month+'-'+v.day;}
   function formatPlanDate(date){return new Date(date+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'});}
   function refreshPlanDates(){const plans=availablePlans(),dates=[...new Set(plans.map(([,p])=>p.date))];plannedDatesEl.innerHTML='';plannedChoicesEl.innerHTML='';if(!dates.length){selectedPlanDate='';selectedPlanId='';plannedLayer.clearLayers();routeArrowLayer.clearLayers();routeEndpointLayer.clearLayers();updatePlannedRouteMapBanner(null,null);plannedNoteEl.textContent='No future routes have been scheduled yet. Check back for Santa’s planned visits.';return;}const today=centralPlanDate();if(!userSelectedPlanDate){selectedPlanDate=dates.includes(today)?today:(dates.find(date=>date>=today)||dates[0]);selectedPlanId='';}else if(!dates.includes(selectedPlanDate)){userSelectedPlanDate=false;selectedPlanDate=dates.includes(today)?today:(dates.find(date=>date>=today)||dates[0]);selectedPlanId='';}dates.forEach(date=>{const b=document.createElement('button');b.type='button';b.className='date-chip'+(date===selectedPlanDate?' active':'');b.textContent=formatPlanDate(date);b.onclick=()=>{pauseLiveFollowForBrowsing();displayAllScheduledPlans=false;userSelectedPlanDate=true;selectedPlanDate=date;selectedPlanId='';refreshPlanDates();const selectedDay=availablePlans().filter(([,p])=>p.date===date);showDateRoutes(selectedDay,'');updatePlannedRouteMapBanner(null,date);};plannedDatesEl.append(b);});const dayPlans=plans.filter(([,p])=>p.date===selectedPlanDate);plannedNoteEl.textContent='All routes and Santa visits for this date are shown on the map. Select a time or location to zoom in.';dayPlans.forEach(([id,p])=>{const row=document.createElement('button');row.type='button';row.className='route-row'+(id===selectedPlanId?' active':'');const kind=p.type==='marker'?'Santa Visit':'Santa Route';row.setAttribute('aria-label',formatPlanTime(p.time)+' '+(p.label||(p.type==='marker'?'Santa appearance':'Santa route'))+' '+kind);const time=document.createElement('span');time.className='route-row-time';time.textContent=formatPlanTime(p.time);const details=document.createElement('span');details.className='route-row-details';const title=document.createElement('strong');title.className='route-row-title';title.textContent=p.label||(p.type==='marker'?'Santa appearance':'Santa route');details.append(title);const status=document.createElement('span');status.className='route-row-status '+(p.type==='marker'?'is-visit':'is-route');status.textContent=kind;row.append(time,details,status);row.onclick=()=>{pauseLiveFollowForBrowsing();displayAllScheduledPlans=false;userSelectedPlanDate=true;selectedPlanId=id;refreshPlanDates();};plannedChoicesEl.append(row);});const displayAllButton=document.getElementById('displayAllRoutes');if(displayAllButton&&!displayAllButton.dataset.bound){displayAllButton.dataset.bound='true';displayAllButton.addEventListener('click',()=>{displayAllScheduledPlans=true;selectedPlanId='';pauseLiveFollowForBrowsing();plannedNoteEl.textContent='All scheduled Santa Routes and Santa Visits across every date are displayed on the map.';showDateRoutes(availablePlans(),'');});}if(displayAllScheduledPlans){plannedNoteEl.textContent='All scheduled Santa Routes and Santa Visits across every date are displayed on the map.';showDateRoutes(plans,'');}else{showDateRoutes(dayPlans,selectedPlanId);}}
@@ -3194,7 +3216,7 @@ header.tracker-image-header + main > .schedule-panel{margin-top:0!important}
   },1000);
     db.ref('santa/demo/active').on('value',s=>renderDemoActive(s.val()),err=>{console.error('Unable to read public demo state:',err);statusEl.textContent='Unable to load the live demonstration: '+err.message;label.textContent='DEMO CONNECTION ERROR';dot.className='dot';});
     db.ref('santa/history').on('value',s=>updateRoute(s.val()),err=>{statusEl.textContent='Unable to read Santa’s route: '+err.message;});
-    db.ref('santa/plannedTracks').on('value',s=>{plannedTracks=s.val()||{};refreshPlanDates();},err=>{plannedNoteEl.textContent='Unable to load scheduled routes: '+err.message;});
+    db.ref('santa/plannedTracks').on('value',s=>{plannedTracks=s.val()||{};console.info('Public Santa schedule loaded:',Object.keys(plannedTracks).length,'saved records;',availablePlans().length,'usable routes/visits.');refreshPlanDates();},err=>{plannedNoteEl.hidden=false;plannedNoteEl.textContent='Unable to load scheduled routes from Firebase: '+err.message;console.error('Public Santa schedule read failed:',err);});
     window.setInterval(()=>{if(userSelectedPlanDate)return;const today=centralPlanDate();if(availablePlans().some(([,p])=>p.date===today)&&selectedPlanDate!==today){selectedPlanDate=today;selectedPlanId='';refreshPlanDates();}},60000);
     const photoSubmissionsRef=db.ref('photoSubmissions');
     let photoLocation=null,photoPickMap=null,photoPickMarker=null;
