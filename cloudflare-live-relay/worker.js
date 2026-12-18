@@ -83,44 +83,48 @@ export default {
       return env.SANTA_LIVE_ROOM.get(id).fetch(request);
     }
 
-    if (url.pathname === "/publish" && request.method === "POST") {
+    if ((url.pathname === "/publish" || url.pathname === "/offline") && request.method === "POST") {
       // Browser callers must come from the official tracker origins. Native
       // callers may omit Origin; in both cases Firebase authentication is required.
       if (origin && !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403);
       if (!env.FIREBASE_WEB_API_KEY) return json({ error: "Firebase verification is not configured" }, 503, origin);
 
       const authorization = request.headers.get("Authorization") || "";
-      const match = authorization.match(/^Bearer\s+(.+)$/i);
+      const match = authorization.match(/^Bearer\\s+(.+)$/i);
       if (!match) return json({ error: "Firebase bearer token required" }, 401, origin);
       const uid = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY);
       if (!uid) return json({ error: "Unauthorized Firebase account" }, 401, origin);
 
-      const raw = await request.text();
-      if (!raw || raw.length > 8192) return json({ error: "Invalid payload size" }, 413, origin);
-      let payload;
-      try { payload = JSON.parse(raw); }
-      catch { return json({ error: "Invalid JSON" }, 400, origin); }
-      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-        return json({ error: "Expected a location object" }, 400, origin);
-      }
-      const lat = Number(payload.lat), lng = Number(payload.lng);
-      const updatedAt = Number(payload.updatedAt);
-      if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
-          !Number.isFinite(lng) || lng < -180 || lng > 180 ||
-          !Number.isFinite(updatedAt) || updatedAt <= 0) {
-        return json({ error: "Invalid GPS location fields" }, 400, origin);
+      const isOffline = url.pathname === "/offline";
+      let payload = { status: "stopped", updatedAt: Date.now() };
+      if (!isOffline) {
+        const raw = await request.text();
+        if (!raw || raw.length > 8192) return json({ error: "Invalid payload size" }, 413, origin);
+        try { payload = JSON.parse(raw); }
+        catch { return json({ error: "Invalid JSON" }, 400, origin); }
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          return json({ error: "Expected a location object" }, 400, origin);
+        }
+        const lat = Number(payload.lat), lng = Number(payload.lng);
+        const updatedAt = Number(payload.updatedAt);
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
+            !Number.isFinite(lng) || lng < -180 || lng > 180 ||
+            !Number.isFinite(updatedAt) || updatedAt <= 0) {
+          return json({ error: "Invalid GPS location fields" }, 400, origin);
+        }
       }
 
       const id = env.SANTA_LIVE_ROOM.idFromName("public-live-santa");
-      const internal = new Request("https://santa-live-room/publish", {
+      const internalPath = isOffline ? "/offline" : "/publish";
+      const internal = new Request("https://santa-live-room" + internalPath, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, publisherUid: uid })
       });
       const result = await env.SANTA_LIVE_ROOM.get(id).fetch(internal);
-      if (!result.ok) return json({ error: "Relay rejected location" }, 502, origin);
+      if (!result.ok) return json({ error: "Relay rejected " + (isOffline ? "offline state" : "location") }, 502, origin);
       const resultBody = await result.json();
-      return json({ ok: true, delivered: resultBody.delivered ?? 0 }, 200, origin);
+      return json({ ok: true, delivered: resultBody.delivered ?? 0, status: isOffline ? "offline" : "live" }, 200, origin);
     }
 
     return json({ error: "Not found" }, 404, origin);
@@ -156,6 +160,18 @@ export class SantaLiveRoom {
         catch { try { socket.close(1011, "Delivery failed"); } catch {} }
       }
       return Response.json({ ok: true, delivered });
+    }
+
+    if (url.pathname === "/offline" && request.method === "POST") {
+      const payload = { status: "stopped", updatedAt: Date.now() };
+      const message = JSON.stringify({ type: "offline", receivedAt: Date.now(), data: payload });
+      await this.state.storage.put("latest", message);
+      let delivered = 0;
+      for (const socket of this.state.getWebSockets()) {
+        try { socket.send(message); delivered++; }
+        catch { try { socket.close(1011, "Delivery failed"); } catch {} }
+      }
+      return Response.json({ ok: true, delivered, status: "offline" });
     }
 
     if (url.pathname === "/ws" && request.method === "GET") {
