@@ -12,3 +12,8 @@ class_name = "SantaLiveRoom"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SantaLiveRoom"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
