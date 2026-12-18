@@ -2793,7 +2793,6 @@ header.tracker-image-header + main > .schedule-panel{margin-top:0!important}
       }
     }
   }
-    let lastCurrentRecord=null;
     function updateCurrent(current,source){
     const incomingUpdatedAt=Number(current&&(current.updatedAt??current.timestamp));
     const previousUpdatedAt=Number(lastCurrentRecord&&(lastCurrentRecord.updatedAt??lastCurrentRecord.timestamp));
