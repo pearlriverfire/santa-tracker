@@ -1,7 +1,8 @@
 const ALLOWED_ORIGINS = new Set([
   "https://www.pearlriverfire.org",
   "https://pearlriverfire.org",
-  "https://mookiemoo1103.github.io"
+  "https://mookiemoo1103.github.io",
+  "https://pearl-river-santa-live-relay.mitchellgeissler.workers.dev"
 ]);
 
 const FIREBASE_UID = "lJ7TrZpzC1Mh33jGtoq0lfDlMsr2";
