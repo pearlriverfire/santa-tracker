@@ -83,7 +83,7 @@ export default {
       return env.SANTA_LIVE_ROOM.get(id).fetch(request);
     }
 
-    if ((url.pathname === "/publish" || url.pathname === "/offline") && request.method === "POST") {
+    if ((url.pathname === "/publish" || url.pathname === "/offline" || url.pathname === "/start") && request.method === "POST") {
       // Browser callers must come from the official tracker origins. Native
       // callers may omit Origin; in both cases Firebase authentication is required.
       if (origin && !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403);
@@ -96,8 +96,9 @@ export default {
       if (!uid) return json({ error: "Unauthorized Firebase account" }, 401, origin);
 
       const isOffline = url.pathname === "/offline";
+      const isStart = url.pathname === "/start";
       let payload = { status: "stopped", updatedAt: Date.now() };
-      if (!isOffline) {
+      if (!isOffline && !isStart) {
         const raw = await request.text();
         if (!raw || raw.length > 8192) return json({ error: "Invalid payload size" }, 413, origin);
         try { payload = JSON.parse(raw); }
@@ -115,7 +116,7 @@ export default {
       }
 
       const id = env.SANTA_LIVE_ROOM.idFromName("public-live-santa");
-      const internalPath = isOffline ? "/offline" : "/publish";
+      const internalPath = isOffline ? "/offline" : isStart ? "/start" : "/publish";
       const internal = new Request("https://santa-live-room" + internalPath, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -124,7 +125,7 @@ export default {
       const result = await env.SANTA_LIVE_ROOM.get(id).fetch(internal);
       if (!result.ok) return json({ error: "Relay rejected " + (isOffline ? "offline state" : "location") }, 502, origin);
       const resultBody = await result.json();
-      return json({ ok: true, delivered: resultBody.delivered ?? 0, status: isOffline ? "offline" : "live" }, 200, origin);
+      return json({ ok: true, delivered: resultBody.delivered ?? 0, status: isOffline ? "offline" : isStart ? "started" : "live" }, 200, origin);
     }
 
     return json({ error: "Not found" }, 404, origin);
@@ -141,6 +142,10 @@ export class SantaLiveRoom {
     const url = new URL(request.url);
 
     if (url.pathname === "/publish" && request.method === "POST") {
+      // Once OFFLINE is received, reject every queued/in-flight GPS publish until
+      // the transmitter explicitly sends START again.
+      const stopped = await this.state.storage.get("stopped");
+      if (stopped === true) return Response.json({ ok: false, error: "Transmitter is stopped" }, { status: 409 });
       const raw = await request.text();
       if (!raw || raw.length > 8192) return new Response("Invalid payload", { status: 413 });
       let payload;
@@ -162,7 +167,13 @@ export class SantaLiveRoom {
       return Response.json({ ok: true, delivered });
     }
 
+    if (url.pathname === "/start" && request.method === "POST") {
+      await this.state.storage.put("stopped", false);
+      return Response.json({ ok: true, status: "started" });
+    }
+
     if (url.pathname === "/offline" && request.method === "POST") {
+      await this.state.storage.put("stopped", true);
       const payload = { status: "stopped", updatedAt: Date.now() };
       const message = JSON.stringify({ type: "offline", receivedAt: Date.now(), data: payload });
       await this.state.storage.put("latest", message);
