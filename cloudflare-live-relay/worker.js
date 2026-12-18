@@ -66,6 +66,10 @@ export default {
       return env.ASSETS.fetch(new Request(new URL("/phone-relay-test.html", request.url)));
     }
 
+    if ((url.pathname === "/viewer-test" || url.pathname === "/viewer-test.html") && request.method === "GET") {
+      return env.ASSETS.fetch(new Request(new URL("/viewer-test.html", request.url)));
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ ok: true, service: "pearl-river-santa-live-relay", mode: "test" }, 200, origin);
     }
