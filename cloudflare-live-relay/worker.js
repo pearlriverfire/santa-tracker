@@ -4,6 +4,12 @@ const ALLOWED_ORIGINS = new Set([
   "https://pearlriverfire.github.io"
 ]);
 
+// These are the same transmitter UIDs already authorized by the Santa Tracker.
+const ALLOWED_PUBLISHER_UIDS = new Set([
+  "lJ7TrZpzC1Mh33jGtoq0lfDlMsr2",
+  "Gk7Daes314crTYlF2ZUgixd3Aww1"
+]);
+
 function json(data, status = 200, origin = "") {
   const headers = {
     "Content-Type": "application/json; charset=utf-8",
@@ -16,6 +22,24 @@ function json(data, status = 200, origin = "") {
     headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
   }
   return new Response(JSON.stringify(data), { status, headers });
+}
+
+async function verifyFirebaseIdToken(idToken, apiKey) {
+  // Firebase Identity Toolkit validates signature, issuer, audience, expiry,
+  // and revocation/validity of the supplied Firebase ID token.
+  const response = await fetch(
+    "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(apiKey),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken })
+    }
+  );
+  if (!response.ok) return null;
+  const result = await response.json();
+  const user = result && Array.isArray(result.users) ? result.users[0] : null;
+  if (!user || !user.localId || !ALLOWED_PUBLISHER_UIDS.has(user.localId)) return null;
+  return user.localId;
 }
 
 export default {
@@ -51,9 +75,16 @@ export default {
     }
 
     if (url.pathname === "/publish" && request.method === "POST") {
-      if (!env.PUBLISH_TOKEN) return json({ error: "Publisher is not configured" }, 503, origin);
-      const supplied = request.headers.get("Authorization") || "";
-      if (supplied !== "Bearer " + env.PUBLISH_TOKEN) return json({ error: "Unauthorized" }, 401, origin);
+      // Browser callers must come from the official tracker origins. Native
+      // callers may omit Origin; in both cases Firebase authentication is required.
+      if (origin && !ALLOWED_ORIGINS.has(origin)) return json({ error: "Origin not allowed" }, 403);
+      if (!env.FIREBASE_WEB_API_KEY) return json({ error: "Firebase verification is not configured" }, 503, origin);
+
+      const authorization = request.headers.get("Authorization") || "";
+      const match = authorization.match(/^Bearer\\s+(.+)$/i);
+      if (!match) return json({ error: "Firebase bearer token required" }, 401, origin);
+      const uid = await verifyFirebaseIdToken(match[1], env.FIREBASE_WEB_API_KEY);
+      if (!uid) return json({ error: "Unauthorized Firebase account" }, 401, origin);
 
       const raw = await request.text();
       if (!raw || raw.length > 8192) return json({ error: "Invalid payload size" }, 413, origin);
@@ -63,16 +94,24 @@ export default {
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
         return json({ error: "Expected a location object" }, 400, origin);
       }
+      const lat = Number(payload.lat), lng = Number(payload.lng);
+      const updatedAt = Number(payload.updatedAt);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90 ||
+          !Number.isFinite(lng) || lng < -180 || lng > 180 ||
+          !Number.isFinite(updatedAt) || updatedAt <= 0) {
+        return json({ error: "Invalid GPS location fields" }, 400, origin);
+      }
 
       const id = env.SANTA_LIVE_ROOM.idFromName("public-live-santa");
       const internal = new Request("https://santa-live-room/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: raw
+        body: JSON.stringify({ ...payload, publisherUid: uid })
       });
       const result = await env.SANTA_LIVE_ROOM.get(id).fetch(internal);
       if (!result.ok) return json({ error: "Relay rejected location" }, 502, origin);
-      return json({ ok: true }, 200, origin);
+      const resultBody = await result.json();
+      return json({ ok: true, delivered: resultBody.delivered ?? 0 }, 200, origin);
     }
 
     return json({ error: "Not found" }, 404, origin);
