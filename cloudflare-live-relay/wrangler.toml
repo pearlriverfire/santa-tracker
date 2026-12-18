@@ -16,4 +16,4 @@ new_sqlite_classes = ["SantaLiveRoom"]
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/health", "/ws", "/publish", "/phone-test", "/phone-relay-test"]
+run_worker_first = ["/health", "/ws", "/publish", "/phone-test", "/phone-relay-test", "/viewer-test", "/viewer-test.html"]
