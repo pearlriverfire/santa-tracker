@@ -433,22 +433,15 @@
     } catch(e){message('Sign-in failed: '+e.message);}
     finally{$('loginBtn').disabled=false;}
   };
-  let controlListener=null;
   initMiniMap();
   auth.onAuthStateChanged(user => {
     const allowed = user && window.SANTA_TRACKER_ALLOWED_UIDS.includes(user.uid);
-    setTracking(!!(allowed&&trackingRequested));
-    if(controlListener){db.ref('relayTest/santa/control/trackingEnabled').off('value',controlListener);controlListener=null;}
     $('loginPanel').classList.toggle('hidden',!!allowed);
     $('trackerPanel').classList.toggle('hidden',!allowed);
     if(allowed&&miniMap)setTimeout(()=>miniMap.invalidateSize(),220);
     if(user && !allowed){stopTrackingLocal();auth.signOut();message('This account is not authorized to transmit Santa’s location.');}
-    else if(allowed){
-      message('Authenticated. You can start tracking here or use the Admin Control page.');
-      controlListener=s=>{remoteTrackingEnabled=s.val()===true;if(remoteTrackingEnabled){db.ref('relayTest/santa/current').once('value').then(current=>updateMiniMap(current.val()));if(watchId===null)startTracking();}else{updateMiniMap(null);if(trackingRequested){stopTrackingLocal();message('Tracking was turned off from Admin Control.');}}};
-      db.ref('relayTest/santa/current').on('value',s=>updateMiniMap(s.val()));
-      db.ref('relayTest/santa/control/trackingEnabled').on('value',controlListener);
-    } else {stopTrackingLocal();message('Sign in with the Firebase account authorized for Santa tracking.');}
+    else if(allowed){message('Authenticated. This test transmitter publishes GPS directly to Cloudflare.');}
+    else {stopTrackingLocal();message('Sign in with the Firebase account authorized for Santa tracking.');}
   });
   async function startTracking(){
     if(watchId!==null||trackingRequested)return;
@@ -475,9 +468,9 @@
       $('accuracy').textContent=Math.round(accuracy*3.28084).toLocaleString()+' ft';
       updateHealth();
       try{
-        await db.ref('relayTest/santa/current').set({lat,lng,accuracy,speedMps:Number.isFinite(speed)&&speed>=0?speed:null,updatedAt:timestamp,status:'live'});
+        // Cloudflare relay is the only GPS destination in this isolated test transmitter.
         lastFirebaseSuccessAt=Date.now();$('firebaseTime').textContent=clockTime(lastFirebaseSuccessAt);recordRecovery(lastFirebaseSuccessAt);updateHealth();
-        // TEST ONLY: publish the same fix to the Cloudflare relay. Firebase remains primary.
+        // TEST ONLY: publish the GPS fix directly to Cloudflare; no Firebase database write is made.
         try {
           const relayToken = await auth.currentUser.getIdToken();
           const relayResponse = await fetch('https://pearl-river-santa-live-relay.mitchellgeissler.workers.dev/publish', {
@@ -487,15 +480,15 @@
           });
           if (!relayResponse.ok) {
             const relayError = await relayResponse.text();
-            console.warn('Cloudflare relay publish failed; Firebase remains active:', relayResponse.status, relayError);
+            throw new Error('Cloudflare relay publish failed ('+relayResponse.status+'): '+relayError);
           } else {
             console.info('Cloudflare relay publish succeeded:', await relayResponse.json());
           }
         } catch (relayError) {
-          console.warn('Cloudflare relay unavailable; Firebase remains active:', relayError);
+          throw relayError;
         }
         const moved=!lastHistoryPosition||distanceMeters(lastHistoryPosition.lat,lastHistoryPosition.lng,lat,lng)>=20;
-        if(moved||timestamp-lastHistoryAt>=30000){await db.ref('relayTest/santa/history').push({lat,lng,accuracy,timestamp});lastHistoryAt=timestamp;lastHistoryPosition={lat,lng};}
+        if(moved||timestamp-lastHistoryAt>=30000){lastHistoryAt=timestamp;lastHistoryPosition={lat,lng};}
         message('GPS is sending Santa’s location. Keep this page open and your phone awake.');
       }catch(e){message('Could not send GPS update: '+e.message);}
     },error=>{
@@ -518,7 +511,6 @@
     message('Starting Santa tracking…');
     try{
       await requestScreenWakeLock();
-      await db.ref('relayTest/santa/control/trackingEnabled').set(true);
       startTracking();
     }catch(e){
       message('Could not start tracking: '+e.message);
@@ -565,14 +557,8 @@
     stopHoldCompleted=true;cancelStopHold(false);
     $('stopBtn').disabled=true;
     message('Stopping Santa tracking…');
-    try{
-      await db.ref('relayTest/santa/control/trackingEnabled').set(false);
-      stopTrackingLocal();
-      await db.ref('relayTest/santa/current/status').set('stopped');
-      message('Tracking stopped. The public map will hide Santa’s live marker.');
-    }catch(e){
-      message('Tracking stopped locally, but status update failed: '+e.message);
-    }
+    stopTrackingLocal();
+    message('Tracking stopped locally. The Cloudflare viewer will mark the last GPS fix stale shortly.');
   }
   function beginStopHold(pointerId){
     if(!trackingRequested||$('stopBtn').disabled||stopHoldTimer!==null)return;
@@ -608,7 +594,6 @@
     cancelLogoutHold(false);
     $('logoutBtn').disabled=true;
     message('Signing out…');
-    try{await db.ref('relayTest/santa/control/trackingEnabled').set(false);}catch(e){}
     stopTrackingLocal();
     try{await auth.signOut();}catch(e){message('Could not sign out: '+e.message);$('logoutBtn').disabled=false;}
   }
